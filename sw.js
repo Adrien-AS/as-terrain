@@ -1,5 +1,5 @@
 // A.S' Terrain : fonctionnement hors ligne
-const V = 'asterrain-v1';
+const V = 'asterrain-v2';
 const SHELL = ['./', 'index.html', 'app.css', 'app.js', 'manifest.webmanifest', 'logo.png',
   'icon-180.png', 'icon-192.png', 'icon-512.png', 'lib/leaflet.js', 'lib/leaflet.css'];
 const TILES = 'asterrain-tuiles';

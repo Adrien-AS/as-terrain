@@ -4,7 +4,7 @@
    Toutes les données restent dans le téléphone (IndexedDB). Sauvegarde / partage par fichier. */
 'use strict';
 {
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.1.0';
 const $ = s => document.querySelector(s);
 const main = $('#main');
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -331,7 +331,7 @@ async function vFeuille(id) {
   main.innerHTML = `
   <div class="card">
     <div class="grid2"><div><label>Date</label><input type="date" id="fD" value="${esc(f.date)}"></div>
-    <div><label>Réf. chantier (devis / contrat)</label><input id="fR" value="${esc(f.ref)}" placeholder="DEV-2027-0001"></div></div>
+    <div><label>Réf. chantier (devis / contrat)</label><input id="fR" list="fRl" value="${esc(f.ref)}" placeholder="DEV-2027-0001"><datalist id="fRl"></datalist></div></div>
     <label>Client</label><select id="fC">${clientOptions(f.clientId)}</select>
   </div>
   <h3>Main-d'œuvre</h3>
@@ -360,6 +360,8 @@ async function vFeuille(id) {
   <p class="hint" id="fState"></p>
   <div class="grid2"><button class="d" id="fDel">Supprimer</button><button class="p" id="fOK">Terminé</button></div>`;
   renderThumbs($('#fPh'), pics);
+  const refList = () => { const c = client(f.clientId); $('#fRl').innerHTML = ((c && c.dossiers) || []).map(d => `<option value="${esc(d.ref)}">${esc(d.type + ' · ' + (d.objet || '') + ' · ' + d.etat)}</option>`).join(''); };
+  refList();
   const kmInfo = () => { const a = num(f.camion.kmDep), b = num(f.camion.kmArr); $('#cKm').textContent = b > a ? 'Km parcourus : ' + fnum(b - a, 0) : ''; };
   kmInfo();
   const state = () => $('#fState').textContent = (f.exporte ? 'Déjà exportée vers le pilotage : une modification la remet « à exporter ». ' : '') + 'Enregistrement automatique.';
@@ -398,7 +400,7 @@ async function vFeuille(id) {
   const bind = (sel, set) => { $(sel).oninput = $(sel).onchange = () => { set($(sel).value); persist(); }; };
   bind('#fD', v => f.date = v || today());
   bind('#fR', v => f.ref = v.trim());
-  $('#fC').onchange = () => { f.clientId = $('#fC').value; const c = client(f.clientId); if (c && c.ref && !f.ref) { f.ref = c.ref; $('#fR').value = c.ref; } persist(); };
+  $('#fC').onchange = () => { f.clientId = $('#fC').value; const c = client(f.clientId); if (c && c.ref && !f.ref) { f.ref = c.ref; $('#fR').value = c.ref; } refList(); persist(); };
   bind('#cK1', v => { f.camion.kmDep = v; kmInfo(); });
   bind('#cK2', v => { f.camion.kmArr = v; kmInfo(); });
   bind('#cH', v => f.camion.heures = v);
@@ -531,7 +533,7 @@ async function vClients() {
     const l = S.clients.filter(c => !q || (c.nom + ' ' + (c.adresse || '') + ' ' + (c.ref || '')).toLowerCase().includes(q)).sort((a, b) => a.nom.localeCompare(b.nom));
     $('#cl').innerHTML = l.length ? `<div class="list">${l.map(c => `<a class="it" href="#client-${esc(c.id)}"><div class="grow"><div class="t">${esc(c.nom)}</div>
       <div class="s">${esc(c.adresse || 'adresse à compléter')}${(c.contrat || []).length ? ' · contrat d\'entretien' : ''}</div></div><span class="mute">›</span></a>`).join('')}</div>`
-      : '<div class="card mute">Aucun client. Ajoute-les ici (nom, adresse, réf. du devis ou du contrat).</div>';
+      : '<div class="card mute">Aucun client. Ajoute-les ici, ou reçois-les de la gestion : bouton « Envoyer les clients au téléphone » du classeur de pilotage, puis Réglages → « Ouvrir… ».</div>';
   };
   $('#q').oninput = draw; draw();
   $('#nc').onclick = async () => { const c = await clientSheet(null); if (c) location.hash = '#client-' + c.id; };
@@ -544,7 +546,7 @@ function clientSheet(c) {
       <label>Nom</label><input id="cN" value="${esc(c.nom)}" autocomplete="off">
       <label>Téléphone</label><input id="cT" type="tel" value="${esc(c.tel)}">
       <label>Adresse</label><input id="cA" value="${esc(c.adresse)}">
-      <label>Réf. dossier (devis ou contrat de la gestion)</label><input id="cR" value="${esc(c.ref)}" placeholder="CTR-2027-0001">
+      <label>Réf. dossier (devis ou contrat de la gestion)</label><input id="cR" list="cRl" value="${esc(c.ref)}" placeholder="CTR-2027-0001"><datalist id="cRl">${(c.dossiers || []).map(d => `<option value="${esc(d.ref)}">${esc(d.type + ' · ' + (d.objet || ''))}</option>`).join('')}</datalist>
       <label>Notes (portail, chien, accès…)</label><textarea id="cNo">${esc(c.notes)}</textarea>
       <label class="chk"><input type="checkbox" id="cP"${c.autorPhotos ? ' checked' : ''}> Autorisation photos signée</label>
       <div class="grid2" style="margin-top:12px"><button id="cX">Annuler</button><button class="p" id="cOK">Enregistrer</button></div>`);
@@ -570,7 +572,8 @@ async function vClient(id) {
   <div class="card">
     ${c.adresse ? `<div>${esc(c.adresse)}</div>` : '<div class="mute">Adresse à compléter</div>'}
     ${c.tel ? `<div style="margin-top:4px">Tél. <a href="${esc(telLink(c.tel))}">${esc(c.tel)}</a></div>` : ''}
-    ${c.ref ? `<div class="mute small">Réf. ${esc(c.ref)}</div>` : ''}
+    ${c.ref ? `<div class="mute small">Réf. ${esc(c.ref)}${c.gestionCode ? ' · ' + esc(c.gestionCode) + ' (gestion)' : ''}</div>` : ''}
+    ${(c.dossiers || []).length ? `<div class="small" style="margin-top:6px">${c.dossiers.map(d => `<div><b>${esc(d.ref)}</b> ${esc(d.type)} · ${esc(d.objet || '')} <span class="tag ${d.etat === 'Accepté' ? '' : 'gr'}">${esc(d.etat)}</span></div>`).join('')}</div>` : ''}
     ${c.notes ? `<p class="small" style="white-space:pre-wrap;margin:8px 0 0">${esc(c.notes)}</p>` : ''}
     <p class="small ${c.lat ? 'mute' : ''}" style="margin:8px 0 0">${c.lat ? 'Position GPS enregistrée (±' + esc(Math.round(c.acc || 0)) + ' m)' : 'Pas de position GPS : enregistre-la sur place pour l\'itinéraire et la carte.'}</p>
     <div class="grid2" style="margin-top:10px">${u ? `<a class="btn p" href="${esc(u)}" target="_blank" rel="noopener">Itinéraire</a>` : '<button disabled>Itinéraire</button>'}<button id="cGps">📍 Je suis sur place</button></div>
@@ -862,7 +865,7 @@ async function vReglages() {
     <p class="small" style="margin-top:0">Tout est enregistré dans ce téléphone. Fais une sauvegarde chaque semaine et range-la dans OneDrive (ou envoie-la-toi par mail). ${sv ? 'Dernière : ' + esc(fshort(sv.slice(0, 10))) + '.' : 'Aucune sauvegarde pour l\'instant.'}</p>
     <div class="grid2"><button class="p" id="bk1">Sauvegarde complète</button><button id="bk2">Sans les photos</button></div>
     <button class="w" id="bkTheo" style="margin-top:8px">Envoyer clients + planning à l'autre téléphone</button>
-    <button class="w" id="imp" style="margin-top:8px">Ouvrir une sauvegarde / un envoi reçu</button>
+    <button class="w" id="imp" style="margin-top:8px">Ouvrir une sauvegarde / un envoi reçu / les clients de la gestion</button>
     <p class="hint">L'ouverture fusionne : rien n'est effacé, la version la plus récente de chaque fiche est gardée. ${esc(est)}${persist ? ' · stockage protégé' : ''}</p>
   </div>
   <h3>Équipe</h3>
@@ -906,6 +909,7 @@ async function backup(photos, partage) {
 async function importBackup(file) {
   let o; try { o = JSON.parse(await file.text()); } catch (e) { return toast('Fichier illisible'); }
   if (o.app !== 'asterrain') return toast("Ce n'est pas un fichier A.S' Terrain");
+  if (o.source === 'gestion') return importGestion(o);
   const sup = (await dbGet('meta', 'supprimes')) || { id: 'supprimes', l: [] };
   const supSet = new Set(sup.l.map(x => x.s + ':' + x.id));
   let n = 0, del = 0;
@@ -926,6 +930,35 @@ async function importBackup(file) {
   route();
 }
 
+/* Clients envoyés par le classeur de pilotage (lus dans la gestion commerciale) */
+const normNom = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+function meilleureRef(dos) {
+  const rang = d => (d.type === 'Contrat' && d.etat === 'Accepté' ? 0 : d.etat === 'Accepté' ? 1 : d.etat === 'Terminé' || d.etat === 'Résilié' ? 3 : 2);
+  const l = (dos || []).slice().sort((a, b) => rang(a) - rang(b) || String(b.date).localeCompare(String(a.date)));
+  return l.length ? l[0].ref : '';
+}
+async function importGestion(o) {
+  let nN = 0, nM = 0;
+  for (const g of (o.clientsGestion || [])) {
+    if (!g.code || !g.nom) continue;
+    let c = S.clients.find(x => x.gestionCode === g.code) || S.clients.find(x => !x.gestionCode && normNom(x.nom) === normNom(g.nom));
+    const neu = !c;
+    if (neu) c = { id: uid(), nom: '', tel: '', adresse: '', ref: '', notes: '', autorPhotos: false, contrat: [] };
+    const dos = (g.dossiers || []).map(d => ({ ref: d.ref, type: d.type, etat: d.etat, objet: d.objet, chantier: d.chantier, date: d.date, debut: d.debut, fin: d.fin }));
+    const adr = (g.chantier || '').trim() || (g.adresse || '').trim();
+    const avant = JSON.stringify([c.nom, c.tel, c.adresse, c.email, c.ref, c.dossiers, c.gestionCode]);
+    c.gestionCode = g.code; c.nom = g.nom; c.typeClient = g.type || '';
+    if (g.tel) c.tel = g.tel; if (g.email) c.email = g.email; if (adr) c.adresse = adr;
+    c.adresseFact = g.adresse || '';
+    c.dossiers = dos;
+    if (!c.ref || !dos.some(d => d.ref === c.ref)) c.ref = meilleureRef(dos) || c.ref;
+    if (neu) { await save('clients', c); nN++; }
+    else if (avant !== JSON.stringify([c.nom, c.tel, c.adresse, c.email, c.ref, c.dossiers, c.gestionCode])) { await save('clients', c); nM++; }
+  }
+  toast(nN + ' client(s) ajouté(s), ' + nM + ' mis à jour depuis la gestion');
+  route();
+}
+
 /* ---------------- Aide / installation ---------------- */
 async function vAide() {
   setTitle('Mode d\'emploi', true);
@@ -939,6 +972,7 @@ async function vAide() {
   <p><b>Feuilles</b> : une feuille par chantier et par jour, comme la feuille papier. « maint. » note l'heure d'arrivée ou de départ. Le soir ou en fin de semaine : « Exporter », puis sur le PC, bouton « Importer les feuilles du téléphone » de l'onglet TEMPS.</p>
   <p><b>Mesure</b> : en marchant (mode Points : immobile 5 s à chaque angle, le plus précis ; mode Trace : en marchant le long) ou sur la photo aérienne IGN (il faut du réseau). Précision du GPS : 2 à 5 m par point en terrain dégagé, moins bonne sous les arbres ou près des murs. Vérifie au décamètre les petites longueurs.</p>
   <p><b>Photos</b> : avant / après par client, comparaison par glissement. Sans autorisation photos signée, usage interne seulement.</p>
+  <p><b>Clients de la gestion</b> : dans le classeur de pilotage, bouton « Envoyer les clients au téléphone ». Envoie-toi le fichier (mail ou OneDrive), puis Réglages → « Ouvrir… ». Les fiches sont créées ou mises à jour ; position GPS, photos, notes et rythmes d'entretien sont gardés.</p>
   <p><b>Entre deux téléphones</b> : Réglages → « Envoyer clients + planning à l'autre téléphone », puis sur l'autre : « Ouvrir une sauvegarde / un envoi reçu ».</p></div>`;
 }
 
