@@ -4,7 +4,7 @@
    Toutes les données restent dans le téléphone (IndexedDB). Sauvegarde / partage par fichier. */
 'use strict';
 {
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.2.0';
 const $ = s => document.querySelector(s);
 const main = $('#main');
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -26,11 +26,11 @@ const nowHM = () => { const d = new Date(); return pad2(d.getHours()) + ':' + pa
 const hm2h = s => { if (!s) return null; const [h, m] = s.split(':').map(Number); return h + m / 60; };
 
 /* ---------------- Données ---------------- */
-const STORES = ['clients', 'interventions', 'feuilles', 'mesures', 'photos', 'blobs', 'meta'];
+const STORES = ['clients', 'interventions', 'feuilles', 'mesures', 'photos', 'blobs', 'meta', 'depenses'];
 let DB;
 function openDB() {
   return new Promise((res, rej) => {
-    const r = indexedDB.open('asterrain', 1);
+    const r = indexedDB.open('asterrain', 2);
     r.onupgradeneeded = () => { for (const s of STORES) if (!r.result.objectStoreNames.contains(s)) r.result.createObjectStore(s, { keyPath: 'id' }); };
     r.onsuccess = () => res(r.result);
     r.onerror = () => rej(r.error);
@@ -51,14 +51,16 @@ const MACHINES_DEFAUT = ['Camion-benne 3,5 t', 'Remorque Sentar', 'Tondeuse auto
   'Souffleur dorsal Stihl BR 800', 'Tronçonneuse Stihl MS 194 T', 'Escabeau tripode Guillbert', 'Compresseur', '', '', '', ''];
 const PRESTAS = ['Tonte', 'Taille de haie', 'Débroussaillage', 'Désherbage', 'Ramassage des feuilles', 'Scarification',
   'Entretien massifs', 'Engazonnement', 'Plantation', 'Visite devis', 'Autre'];
-const S = { clients: [], interventions: [], feuilles: [], mesures: [], photos: [], set: null };
+const S = { clients: [], interventions: [], feuilles: [], mesures: [], photos: [], depenses: [], set: null };
 const SET_DEFAUT = { id: 'reglages', intervenants: ['Adrien', 'Théo'], moi: 'Adrien', machines: MACHINES_DEFAUT.slice(),
-  precisionMax: 15, dernSauvegarde: null, horizonRappels: 14 };
+  precisionMax: 15, dernSauvegarde: null, horizonRappels: 14, base: { lat: 48.7233, lng: 4.6181, nom: 'Marolles' },
+  societe: { nom: "A.S' Paysage", adresse: '', tel: '', email: '', siret: '' } };
 
 async function load() {
   DB = await openDB();
-  for (const s of ['clients', 'interventions', 'feuilles', 'mesures', 'photos']) S[s] = await dbAll(s);
+  for (const s of ['clients', 'interventions', 'feuilles', 'mesures', 'photos', 'depenses']) S[s] = await dbAll(s);
   S.set = Object.assign({}, SET_DEFAUT, (await dbGet('meta', 'reglages')) || {});
+  S.set.societe = Object.assign({}, SET_DEFAUT.societe, S.set.societe || {}); S.set.base = Object.assign({}, SET_DEFAUT.base, S.set.base || {});
   if (S.set.machines.length < 15) S.set.machines = S.set.machines.concat(Array(15).fill('')).slice(0, 15);
 }
 async function save(store, o) {
@@ -141,9 +143,9 @@ async function route() {
   closeSheet();
   const h = location.hash.slice(1) || 'jour';
   const [v, id] = h.split(/-(.+)/);
-  document.querySelectorAll('#tabs a').forEach(a => a.classList.toggle('on', a.dataset.t === v || (v === 'feuille' && a.dataset.t === 'feuilles') || (v === 'client' && a.dataset.t === 'clients')));
+  document.querySelectorAll('#tabs a').forEach(a => a.classList.toggle('on', a.dataset.t === v || ((v === 'feuille' || v === 'depenses') && a.dataset.t === 'feuilles') || (v === 'client' && a.dataset.t === 'clients')));
   window.scrollTo(0, 0);
-  const R = { jour: vJour, planning: vPlanning, feuilles: vFeuilles, feuille: vFeuille, mesure: vMesure, clients: vClients, client: vClient, reglages: vReglages, aide: vAide };
+  const R = { depenses: vDepenses, jour: vJour, planning: vPlanning, feuilles: vFeuilles, feuille: vFeuille, mesure: vMesure, clients: vClients, client: vClient, reglages: vReglages, aide: vAide };
   try { await (R[v] || vJour)(id); } catch (e) { console.error(e); main.innerHTML = `<div class="card warn">Erreur : ${esc(e.message)}</div>`; }
 }
 window.addEventListener('hashchange', route);
@@ -169,8 +171,10 @@ async function vJour() {
   main.innerHTML = `
   <h2 style="text-transform:capitalize">${esc(fdate(t))}</h2>
   <div class="grid3" style="margin-bottom:10px">
-    <button class="p" id="qF">✎ Feuille</button><button id="qM">↔ Mesurer</button><button id="qP">📷 Photo</button>
+    <button class="p" id="qF">✎ Feuille</button><button id="qT">🧾 Ticket</button><button id="qP">📷 Photo</button>
   </div>
+  <div id="meteoJ"></div>
+  ${its.length ? '<button class="w" id="qTour" style="margin-bottom:10px">🚚 Tournée du jour</button>' : ''}
   <h3>Au programme</h3>
   ${its.length ? `<div class="list" id="lj">${its.map(itRow).join('')}</div>` : `<div class="card mute">Rien de prévu aujourd'hui. <a href="#planning">Ouvrir le planning</a></div>`}
   ${rp.length ? `<h3>Entretiens à planifier</h3><div class="list" id="lr">${rp.map((r, k) => `<div class="it" data-r="${k}"><div class="grow">
@@ -181,7 +185,9 @@ async function vJour() {
   bindIts(main);
   main.querySelectorAll('[data-r]').forEach(el => el.onclick = () => { const r = rp[+el.dataset.r]; intSheet(null, { clientId: r.c.id, presta: r.L.presta, contratId: r.L.id, date: r.next < t ? t : r.next, dureeH: r.L.dureeH }); });
   $('#qF').onclick = () => newFeuille({});
-  $('#qM').onclick = () => location.hash = '#mesure';
+  $('#qT').onclick = () => depenseSheet(null);
+  if ($('#qTour')) $('#qTour').onclick = () => tourneeSheet(t);
+  meteo().then(m => { const d = m && m[t]; if (d && $('#meteoJ')) $('#meteoJ').innerHTML = `<div class="card small ${d.alerte ? 'warn' : ''}">${meteoTxt(d, true)}</div>`; });
   $('#qP').onclick = () => photoFlow({});
 }
 
@@ -200,7 +206,9 @@ async function vPlanning() {
     const l = its.filter(i => i.date === d).sort((a, b) => (a.heure || '').localeCompare(b.heure || ''));
     const tot = l.filter(i => i.statut !== 'annule').reduce((s, i) => s + num(i.dureeH), 0);
     days += `<div class="day${d === t ? ' today' : ''}"><h3 style="text-transform:capitalize">${esc(fdate(d))}${tot ? ' · ' + fnum(tot, 1) + ' h' : ''}</h3>
+      <div class="small mute met" data-d="${d}" style="margin:-2px 2px 6px"></div>
       ${l.length ? `<div class="list">${l.map(itRow).join('')}</div>` : ''}
+      ${l.filter(i => i.statut === 'prevu').length > 1 ? `<button class="w" data-tour="${d}" style="min-height:40px;margin-bottom:6px">🚚 Tournée du ${esc(fshort(d).slice(0, 5))}</button>` : ''}
       <button class="w" data-add="${d}" style="min-height:40px;color:var(--mute)">+ Ajouter le ${esc(fshort(d).slice(0, 5))}</button></div>`;
   }
   main.innerHTML = `
@@ -212,6 +220,8 @@ async function vPlanning() {
   bindIts(main);
   main.querySelectorAll('[data-r]').forEach(el => el.onclick = () => { const r = rp[+el.dataset.r]; intSheet(null, { clientId: r.c.id, presta: r.L.presta, contratId: r.L.id, date: r.next < t ? t : r.next, dureeH: r.L.dureeH }); });
   main.querySelectorAll('[data-add]').forEach(el => el.onclick = () => intSheet(null, { date: el.dataset.add }));
+  main.querySelectorAll('[data-tour]').forEach(el => el.onclick = () => tourneeSheet(el.dataset.tour));
+  meteo().then(m => { if (!m) return; main.querySelectorAll('.met').forEach(el => { const x = m[el.dataset.d]; if (x) { el.innerHTML = meteoTxt(x); if (x.alerte) el.style.color = 'var(--or)'; } }); });
   $('#wP').onclick = () => { weekStart = addDays(weekStart, -7); vPlanning(); };
   $('#wN').onclick = () => { weekStart = addDays(weekStart, 7); vPlanning(); };
   $('#wT').onclick = () => { weekStart = monday(today()); vPlanning(); };
@@ -282,10 +292,11 @@ function fRow(f) {
     <div class="s">${esc(fshort(f.date))} · ${esc(f.ref || 'sans réf.')} · ${n} pers. · ${fnum(h, 2)} h sur chantier</div></div><span class="mute">›</span></a>`;
 }
 async function vFeuilles() {
-  setTitle('Feuilles de chantier');
+  setTitle('Saisies du terrain');
   const l = S.feuilles.slice().sort((a, b) => b.date.localeCompare(a.date) || b.maj - a.maj);
   const ne = l.filter(f => !f.exporte);
-  main.innerHTML = `<button class="p w" id="nf">+ Nouvelle feuille de chantier</button>
+  main.innerHTML = `<div class="seg"><button class="on">Feuilles de chantier</button><button onclick="location.hash='#depenses'">Tickets et pleins</button></div>
+  <button class="p w" id="nf">+ Nouvelle feuille de chantier</button>
   <div class="card ok" style="margin-top:10px"><b>Vers le classeur de pilotage</b><p class="small mute" style="margin:4px 0 8px">Crée un fichier à ouvrir sur le PC avec le bouton « Importer les feuilles du téléphone » de l'onglet TEMPS. Une ligne par personne, comme la feuille papier.</p>
     <div class="grid2"><button id="ex1" ${ne.length ? '' : 'disabled'}>Exporter les ${ne.length} nouvelles</button><button id="ex2" ${l.length ? '' : 'disabled'}>Tout réexporter</button></div></div>
   ${l.length ? `<div class="list">${l.map(fRow).join('')}</div>` : '<div class="card mute">Aucune feuille pour l\'instant.</div>'}`;
@@ -354,6 +365,9 @@ async function vFeuille(id) {
     <label>Achats faits pour ce chantier (garder les tickets)</label><input id="fA" value="${esc(f.achats)}">
     <label>À prévoir / observations</label><textarea id="fP">${esc(f.aPrevoir)}</textarea>
   </div>
+  <h3>Bon d'intervention</h3>
+  <div class="card"><p class="small" style="margin:0 0 8px" id="bonEtat">${f.bon ? 'Signé par ' + esc(f.bon.nom || 'le client') + ' le ' + esc(fshort(f.bon.at.slice(0, 10))) + '.' : 'Le client signe sur l\'écran et reçoit le bon en PDF (sans les heures).'}</p>
+    <div class="grid2"><button id="bonS">${f.bon ? 'Signer à nouveau' : '✍ Faire signer'}</button><button id="bonP" ${f.bon ? '' : 'disabled'}>Envoyer le PDF</button></div></div>
   <h3>Photos</h3>
   <div class="card"><div class="grid3" style="margin-bottom:8px"><button data-ph="avant">Avant</button><button data-ph="apres">Après</button><button data-ph="autre">Autre</button></div>
     <div class="photos" id="fPh"></div></div>
@@ -410,6 +424,8 @@ async function vFeuille(id) {
   bind('#fA', v => f.achats = v);
   bind('#fP', v => f.aPrevoir = v);
   main.querySelectorAll('[data-ph]').forEach(b => b.onclick = () => photoFlow({ clientId: f.clientId, feuilleId: f.id, type: b.dataset.ph, after: () => renderThumbs($('#fPh'), S.photos.filter(p => p.feuilleId === f.id)) }));
+  $('#bonS').onclick = async () => { clearTimeout(tm); if (dirty) { f.exporte = false; dirty = false; } await save('feuilles', f); bonSheet(f, () => vFeuille(f.id)); };
+  $('#bonP').onclick = () => f.bon && bonPDF(f, true);
   $('#fDel').onclick = async () => { if (await ask('Supprimer cette feuille de chantier ?', 'Supprimer', 'Annuler', true)) { gone = true; clearTimeout(tm); await remove('feuilles', f.id); location.hash = '#feuilles'; } };
   $('#fOK').onclick = async () => {
     clearTimeout(tm); if (dirty) { f.exporte = false; dirty = false; } await save('feuilles', f);
@@ -852,6 +868,259 @@ function mesureSheet(m, neu) {
   if (!isNew) el.querySelector('#mD').onclick = async () => { if (await ask('Supprimer cette mesure ?', 'Supprimer', 'Annuler', true)) { await remove('mesures', m.id); route(); } };
 }
 
+/* ---------------- Bibliothèques chargées à la demande ---------------- */
+const libs = {};
+function loadLib(src) {
+  return libs[src] || (libs[src] = new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = src; sc.onload = res; sc.onerror = () => { delete libs[src]; rej(new Error('Bibliothèque ' + src + ' indisponible')); }; document.head.appendChild(sc); }));
+}
+
+/* ---------------- Tickets, pleins et relevés du camion ---------------- */
+const CAT_DEP = ['Carburant véhicules', 'Carburant matériel', 'Fournitures et végétaux chantier', 'Déchetterie et évacuation', 'Location de matériel',
+  'Consommables et petit matériel (< 500 € HT)', 'EPI et vêtements de travail', 'Entretien et réparation véhicules', 'Entretien et réparation matériel',
+  'Repas et déplacements', 'Fournitures administratives', 'Autres charges'];
+const PAYE = ['Compte CIC', 'Adrien (perso)', 'Théo (perso)', 'Espèces'];
+const MODES = ['Carte bancaire', 'Espèces', 'Chèque', 'Virement', 'Prélèvement'];
+const TAUX = [[0.2, '20 %'], [0.1, '10 %'], [0.055, '5,5 %'], [0, '0 %']];
+const ht = d => Math.round(num(d.ttc) / (1 + num(d.taux)) * 100) / 100;
+const toutesRefs = () => { const m = new Map(); for (const c of S.clients) { if (c.ref) m.set(c.ref, c.nom); for (const d of (c.dossiers || [])) m.set(d.ref, c.nom + ' · ' + (d.objet || d.type)); } return [...m]; };
+function depRow(d) {
+  const lib = d.kind === 'releve' ? 'Relevé compteur' : (d.fournisseur || d.categorie);
+  const right = d.kind === 'releve' ? fnum(num(d.km), 0) + ' km' : eur(num(d.ttc));
+  return `<div class="it" data-dep="${esc(d.id)}">${d.thumb ? `<img src="${esc(d.thumb)}" alt="" style="width:44px;height:44px;object-fit:cover;border-radius:8px">` : '<span style="width:44px;text-align:center;font-size:22px">🧾</span>'}
+    <div class="grow"><div class="t">${esc(lib)} ${d.exporte ? '<span class="tag gr">exporté</span>' : '<span class="tag or">à exporter</span>'}</div>
+    <div class="s">${esc(fshort(d.date))}${d.kind === 'releve' ? '' : ' · ' + esc(d.categorie)}${d.ref ? ' · ' + esc(d.ref) : ''}${d.km && d.kind !== 'releve' ? ' · ' + fnum(num(d.km), 0) + ' km' : ''}</div></div><div class="tm" style="font-size:16px;text-align:right">${esc(right)}</div></div>`;
+}
+async function vDepenses() {
+  setTitle('Saisies du terrain');
+  const l = S.depenses.slice().sort((a, b) => b.date.localeCompare(a.date) || b.maj - a.maj);
+  const ne = l.filter(d => !d.exporte);
+  const mois = today().slice(0, 7);
+  const totM = l.filter(d => d.kind !== 'releve' && d.date.startsWith(mois)).reduce((s, d) => s + num(d.ttc), 0);
+  main.innerHTML = `<div class="seg"><button onclick="location.hash='#feuilles'">Feuilles de chantier</button><button class="on">Tickets et pleins</button></div>
+  <div class="grid2"><button class="p" id="dN">+ Ticket / facture</button><button id="dK">Relevé compteur</button></div>
+  <div class="card ok" style="margin-top:10px"><b>Vers le classeur de pilotage</b><p class="small mute" style="margin:4px 0 8px">Crée un fichier .zip (tickets + photos) à ouvrir sur le PC avec le bouton « Importer les tickets du téléphone » : lignes ACHATS, pleins et relevés dans VÉHICULE, photos rangées dans Pilotage\\Justificatifs.</p>
+    <div class="grid2"><button id="dE1" ${ne.length ? '' : 'disabled'}>Exporter les ${ne.length} nouveaux</button><button id="dE2" ${l.length ? '' : 'disabled'}>Tout réexporter</button></div></div>
+  <p class="hint">Ce mois-ci : ${eur(totM)} TTC de tickets.</p>
+  ${l.length ? `<div class="list">${l.map(depRow).join('')}</div>` : '<div class="card mute">Aucun ticket pour l\'instant. Photographie chaque ticket dès l\'achat : il ne se perdra plus dans le camion.</div>'}`;
+  $('#dN').onclick = () => depenseSheet(null);
+  $('#dK').onclick = () => depenseSheet(null, { kind: 'releve' });
+  $('#dE1').onclick = () => exportDepenses(ne);
+  $('#dE2').onclick = () => exportDepenses(l);
+  main.querySelectorAll('[data-dep]').forEach(el => el.onclick = () => depenseSheet(S.depenses.find(d => d.id === el.dataset.dep)));
+}
+function depenseSheet(d, pre = {}) {
+  const neu = !d;
+  d = d || Object.assign({ id: uid(), kind: 'achat', date: today(), fournisseur: '', libelle: '', categorie: 'Carburant véhicules', ref: '', ttc: '', taux: 0.2,
+    payePar: 'Compte CIC', mode: 'Carte bancaire', km: '', litres: '', plein: true, remarque: '', photo: false, thumb: '', exporte: false }, pre);
+  let blob = null;
+  const rel = d.kind === 'releve';
+  const refs = toutesRefs();
+  const el = sheet(`<h2>${rel ? 'Relevé du compteur' : neu ? 'Nouveau ticket' : 'Ticket'}</h2>
+    ${rel ? '' : `<div class="grid2" style="margin-bottom:6px"><button class="p" id="dPh">📷 ${d.photo ? 'Reprendre la photo' : 'Photo du ticket'}</button><button id="dPg">Depuis la galerie</button></div>
+      <div id="dTh">${d.thumb ? `<img src="${esc(d.thumb)}" alt="Ticket" style="max-height:140px;border-radius:10px">` : '<p class="hint">Pas encore de photo : ton comptable en aura besoin.</p>'}</div>`}
+    <div class="grid2"><div><label>Date</label><input type="date" id="dD" value="${esc(d.date)}"></div>
+      <div><label>Km au compteur</label><input inputmode="numeric" id="dKm" value="${esc(d.km)}"></div></div>
+    ${rel ? '<label>Remarque</label><input id="dR" value="' + esc(d.remarque) + '">' : `
+    <label>Fournisseur</label><input id="dF" list="dFl" value="${esc(d.fournisseur)}" placeholder="TOTAL, Brico Dépôt…"><datalist id="dFl">${[...new Set(S.depenses.map(x => x.fournisseur).filter(Boolean))].map(f => `<option value="${esc(f)}">`).join('')}</datalist>
+    <label>Catégorie</label><select id="dC">${CAT_DEP.map(c => `<option${c === d.categorie ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select>
+    <div id="dPlein"><label class="chk"><input type="checkbox" id="dPl"${d.plein ? ' checked' : ''}> Plein du camion (va aussi dans VÉHICULE)</label>
+      <label>Litres</label><input inputmode="decimal" id="dL" value="${esc(d.litres)}"></div>
+    <div class="grid2"><div><label>Montant TTC (€)</label><input inputmode="decimal" id="dM" value="${esc(d.ttc)}"></div>
+      <div><label>TVA</label><select id="dT">${TAUX.map(([v, l]) => `<option value="${v}"${num(d.taux) === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div></div>
+    <p class="hint" id="dHT"></p>
+    <label>Chantier (si l'achat est pour un chantier)</label><input id="dRef" list="dRl" value="${esc(d.ref)}" placeholder="Hors chantier"><datalist id="dRl">${refs.map(([r, n]) => `<option value="${esc(r)}">${esc(n)}</option>`).join('')}</datalist>
+    <div class="grid2"><div><label>Payé par</label><select id="dP">${PAYE.map(x => `<option${x === d.payePar ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select></div>
+      <div><label>Mode</label><select id="dMo">${MODES.map(x => `<option${x === d.mode ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select></div></div>
+    <label>Libellé / remarque</label><input id="dR" value="${esc(d.libelle)}" placeholder="Gazole, 2 sacs de terreau…">`}
+    <div class="grid${neu ? '2' : '3'}" style="margin-top:12px">${neu ? '' : '<button class="d" id="dX2">Supprimer</button>'}<button id="dX">Annuler</button><button class="p" id="dOK">Enregistrer</button></div>`);
+  const q = x => el.querySelector(x);
+  const upd = () => {
+    if (rel) return;
+    const carb = q('#dC').value === 'Carburant véhicules';
+    q('#dPlein').hidden = !carb;
+    const t = num(q('#dM').value), r = num(q('#dT').value);
+    q('#dHT').textContent = t ? 'HT ' + eur(Math.round(t / (1 + r) * 100) / 100) + ' · TVA ' + eur(Math.round((t - t / (1 + r)) * 100) / 100) : '';
+    q('#dMo').disabled = false;
+  };
+  if (!rel) {
+    ['#dC', '#dM', '#dT'].forEach(x => q(x).addEventListener('input', upd)); q('#dC').addEventListener('change', upd); upd();
+    q('#dP').onchange = () => { if (q('#dP').value === 'Espèces') q('#dMo').value = 'Espèces'; };
+    const take = async cap => {
+      const f = await pickFile('image/*', cap); if (!f.length) return;
+      blob = await compress(f[0], 2000, 0.85); const th = await blobToDataURL(await compress(f[0], 300, 0.7));
+      d.thumb = th; q('#dTh').innerHTML = `<img src="${esc(th)}" alt="Ticket" style="max-height:140px;border-radius:10px">`;
+    };
+    q('#dPh').onclick = () => take(true); q('#dPg').onclick = () => take(false);
+  }
+  q('#dX').onclick = closeSheet;
+  if (!neu) q('#dX2').onclick = async () => { if (await ask('Supprimer ce ' + (rel ? 'relevé' : 'ticket') + ' ?', 'Supprimer', 'Annuler', true)) { await remove('depenses', d.id); await dbDel('blobs', 'dep-' + d.id); route(); } };
+  q('#dOK').onclick = async () => {
+    d.date = q('#dD').value || today(); d.km = q('#dKm').value.trim();
+    if (rel) { d.remarque = q('#dR').value.trim(); if (!num(d.km)) return toast('Indique le kilométrage'); }
+    else {
+      Object.assign(d, { fournisseur: q('#dF').value.trim().toUpperCase(), categorie: q('#dC').value, ttc: q('#dM').value.trim(), taux: num(q('#dT').value),
+        ref: q('#dRef').value.trim(), payePar: q('#dP').value, mode: q('#dMo').value, libelle: q('#dR').value.trim(), plein: q('#dPl').checked, litres: q('#dL').value.trim() });
+      if (!num(d.ttc)) return toast('Indique le montant TTC');
+      if (!d.fournisseur) return toast('Indique le fournisseur');
+    }
+    if (blob) { await dbPut('blobs', { id: 'dep-' + d.id, b: blob }); d.photo = true; }
+    d.exporte = false; await save('depenses', d); closeSheet(); toast(rel ? 'Relevé enregistré' : 'Ticket enregistré' + (d.photo ? '' : ' (sans photo)'));
+    if (location.hash === '#depenses' || location.hash === '#jour' || location.hash === '') route();
+  };
+}
+async function exportDepenses(list) {
+  if (!list.length) return;
+  toast('Préparation du fichier…');
+  try { await loadLib('lib/jszip.min.js'); } catch (e) { return toast(e.message); }
+  const zip = new window.JSZip();
+  const n2 = v => { const x = Math.round(num(v) * 100) / 100; return x ? String(x).replace('.', ',') : ''; };
+  const cell = v => { const s = String(v ?? ''); return /[;"\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  const A = [['Id', 'Date', 'Fournisseur', 'Libellé', 'Catégorie', 'Chantier', 'Montant HT', 'Taux TVA', 'TVA', 'TTC', 'Payé par', 'Date de paiement', 'Mode', 'Photo', 'Remarque']];
+  const V = [['Id', 'Date', 'Km au compteur', 'Type', 'Litres', 'Montant TTC', 'Remarque']];
+  for (const d of list.slice().sort((a, b) => a.date.localeCompare(b.date))) {
+    let ph = '';
+    if (d.photo) { const r = await dbGet('blobs', 'dep-' + d.id); if (r) { ph = 'photos/' + d.date.replace(/-/g, '') + '_' + (d.fournisseur || 'ticket').replace(/[^\w-]+/g, '_').slice(0, 30) + '_' + n2(d.ttc).replace(',', '-') + '_' + d.id + '.jpg'; zip.file(ph, r.b); } }
+    if (d.kind === 'releve') { V.push([d.id, fshort(d.date), n2(d.km), 'Relevé compteur', '', '', d.remarque]); continue; }
+    const h = ht(d), t = Math.round(num(d.ttc) * 100) / 100;
+    const paye = d.payePar === 'Compte CIC' && d.mode === 'Virement' ? '' : fshort(d.date);
+    A.push([d.id, fshort(d.date), d.fournisseur, d.libelle || d.categorie, d.categorie, d.ref || '', n2(h), String(d.taux).replace('.', ','), n2(t - h), n2(t), d.payePar, paye, d.mode, ph ? ph.slice(7) : '', d.km ? 'Km ' + d.km : '']);
+    if (d.categorie === 'Carburant véhicules' && d.plein) V.push([d.id, fshort(d.date), n2(d.km), 'Plein', n2(d.litres), n2(t), d.fournisseur]);
+    else if (d.categorie === 'Entretien et réparation véhicules') V.push([d.id, fshort(d.date), n2(d.km), 'Entretien', '', n2(t), d.libelle || d.fournisseur]);
+    else if (num(d.km)) V.push([d.id + '-km', fshort(d.date), n2(d.km), 'Relevé compteur', '', '', d.fournisseur]);
+  }
+  const csv = rows => '﻿' + rows.map(r => r.map(cell).join(';')).join('\r\n');
+  zip.file('achats.csv', csv(A)); zip.file('vehicule.csv', csv(V));
+  const blob = await zip.generateAsync({ type: 'blob', mimeType: 'application/zip' });
+  const nom = 'TERRAIN_TICKETS_' + today().replace(/-/g, '') + '_' + pad2(new Date().getHours()) + pad2(new Date().getMinutes()) + '.zip';
+  await shareOrDownload(blob, nom, 'Tickets A.S\' Paysage');
+  for (const d of list) if (!d.exporte) { d.exporte = true; await save('depenses', d); }
+  toast((A.length - 1) + ' ticket(s), ' + (V.length - 1) + ' ligne(s) véhicule exportés');
+  if (location.hash === '#depenses') vDepenses();
+}
+
+/* ---------------- Bon d'intervention signé ---------------- */
+function bonSheet(f, after) {
+  const c = client(f.clientId);
+  if (!c) return toast('Choisis d\'abord le client de la feuille');
+  const qui = f.lignes.filter(l => l.present).map(l => l.nom).join(', ');
+  const el = sheet(`<h2>Bon d'intervention</h2>
+    <div class="card small"><b>${esc(c.nom)}</b><br>${esc(fdate(f.date))}${f.ref ? ' · réf. ' + esc(f.ref) : ''}<br>Intervenants : ${esc(qui || '—')}
+      <p style="margin:8px 0 0;white-space:pre-wrap"><b>Travaux réalisés :</b> ${esc(f.travaux || '—')}</p>${f.aPrevoir ? `<p style="margin:6px 0 0;white-space:pre-wrap"><b>Observations :</b> ${esc(f.aPrevoir)}</p>` : ''}</div>
+    <label>Nom du signataire</label><input id="bN" value="${esc(f.bon ? f.bon.nom : c.nom)}">
+    <label>Signature du client</label>
+    <canvas id="bC" style="width:100%;height:190px;background:#fff;border:1px solid var(--line);border-radius:12px;touch-action:none"></canvas>
+    <div class="grid3" style="margin-top:10px"><button id="bE">Effacer</button><button id="bX">Annuler</button><button class="p" id="bOK">Valider</button></div>
+    <p class="hint">Le bon ne montre ni les heures ni les prix.</p>`);
+  const cv = el.querySelector('#bC'); const r = cv.getBoundingClientRect(); const k = window.devicePixelRatio || 1;
+  cv.width = r.width * k; cv.height = r.height * k; const g = cv.getContext('2d'); g.scale(k, k);
+  g.lineWidth = 2.4; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = '#10233f';
+  let draw = false, vide = true, last = null;
+  const pt = e => { const b = cv.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+  cv.onpointerdown = e => { draw = true; last = pt(e); cv.setPointerCapture(e.pointerId); };
+  cv.onpointermove = e => { if (!draw) return; const p = pt(e); g.beginPath(); g.moveTo(...last); g.lineTo(...p); g.stroke(); last = p; vide = false; };
+  cv.onpointerup = cv.onpointercancel = () => { draw = false; };
+  el.querySelector('#bE').onclick = () => { g.clearRect(0, 0, cv.width, cv.height); vide = true; };
+  el.querySelector('#bX').onclick = closeSheet;
+  el.querySelector('#bOK').onclick = async () => {
+    if (vide) return toast('Il manque la signature');
+    f.bon = { nom: el.querySelector('#bN').value.trim(), sig: cv.toDataURL('image/png'), at: new Date().toISOString(), w: r.width, h: r.height };
+    await save('feuilles', f); closeSheet(); toast('Bon signé');
+    await bonPDF(f, true); after && after();
+  };
+}
+async function bonPDF(f, partager) {
+  try { await loadLib('lib/jspdf.umd.min.js'); } catch (e) { return toast(e.message); }
+  const { jsPDF } = window.jspdf; const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+  const c = client(f.clientId) || {}; const so = S.set.societe; const W = 210, M = 18;
+  let y = 16;
+  try { const lg = await (await fetch('logo.png')).blob(); doc.addImage(await blobToDataURL(lg), 'PNG', M, y - 4, 46, 20); } catch (e) {}
+  doc.setFontSize(9); doc.setTextColor(80);
+  [so.nom, so.adresse, [so.tel, so.email].filter(Boolean).join(' · '), so.siret ? 'SIRET ' + so.siret : ''].filter(Boolean).forEach((t, i) => doc.text(t, W - M, y + i * 4.5, { align: 'right' }));
+  y = 46; doc.setTextColor(20, 83, 45); doc.setFontSize(18); doc.text("Bon d'intervention", M, y);
+  doc.setDrawColor(132, 204, 22); doc.setLineWidth(0.8); doc.line(M, y + 3, W - M, y + 3);
+  y += 13; doc.setTextColor(30); doc.setFontSize(11);
+  const ligne = (lab, val) => { doc.setFont(undefined, 'bold'); doc.text(lab, M, y); doc.setFont(undefined, 'normal'); const t = doc.splitTextToSize(String(val || '—'), W - 2 * M - 42); doc.text(t, M + 42, y); y += Math.max(1, t.length) * 5.4 + 2.5; };
+  ligne('Client', c.nom); ligne('Adresse', c.adresse); ligne('Date', fdate(f.date).replace(/^./, x => x.toUpperCase()) + ' ' + f.date.slice(0, 4));
+  if (f.ref) ligne('Référence', f.ref);
+  ligne('Intervenants', f.lignes.filter(l => l.present).map(l => l.nom).join(', '));
+  y += 3; ligne('Travaux réalisés', f.travaux);
+  if (f.aPrevoir) ligne('Observations', f.aPrevoir);
+  y = Math.max(y + 8, 190);
+  doc.setFont(undefined, 'bold'); doc.text('Le client', M, y); doc.setFont(undefined, 'normal');
+  doc.setFontSize(9); doc.setTextColor(90);
+  doc.text("Je constate le passage de l'entreprise et les travaux décrits ci-dessus.", M, y + 5);
+  doc.text((f.bon.nom || '') + ', le ' + fshort(f.bon.at.slice(0, 10)) + ' à ' + f.bon.at.slice(11, 16).replace(':', ' h ') + ' (UTC)', M, y + 10);
+  const sw = 80, sh = sw * (f.bon.h / f.bon.w);
+  doc.addImage(f.bon.sig, 'PNG', M, y + 13, sw, Math.min(sh, 45));
+  doc.setFontSize(8); doc.setTextColor(120);
+  doc.text("Ce bon atteste le passage et ne vaut pas facture. Signé sur l'écran du téléphone de l'intervenant.", W / 2, 285, { align: 'center' });
+  const blob = doc.output('blob');
+  if (partager) await shareOrDownload(blob, 'Bon-intervention-' + (c.nom || 'client').replace(/[^\w-]+/g, '_') + '-' + f.date + '.pdf', "Bon d'intervention");
+  return blob;
+}
+
+/* ---------------- Météo (Open-Meteo, sans compte) ---------------- */
+const WMO = c => c === 0 ? ['☀', 'ensoleillé'] : c <= 2 ? ['⛅', 'éclaircies'] : c === 3 ? ['☁', 'couvert'] : c <= 48 ? ['🌫', 'brouillard'] : c <= 57 ? ['🌦', 'bruine'] :
+  c <= 67 ? ['🌧', 'pluie'] : c <= 77 ? ['❄', 'neige'] : c <= 82 ? ['🌧', 'averses'] : c <= 86 ? ['❄', 'averses de neige'] : ['⛈', 'orage'];
+async function meteo() {
+  const b = S.set.base; let cache = null;
+  try { cache = JSON.parse(localStorage.getItem('asMeteo') || 'null'); } catch (e) {}
+  if (cache && cache.lat === b.lat && Date.now() - cache.t < 3 * 3600e3) return cache.j;
+  if (!navigator.onLine && cache) return cache.j;
+  try {
+    const u = `https://api.open-meteo.com/v1/forecast?latitude=${b.lat.toFixed(4)}&longitude=${b.lng.toFixed(4)}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_gusts_10m_max&timezone=Europe%2FParis&forecast_days=16`;
+    const r = await fetch(u); if (!r.ok) throw new Error(r.status);
+    const x = (await r.json()).daily; const j = {};
+    x.time.forEach((d, i) => {
+      const pl = x.precipitation_sum[i] || 0, pr = x.precipitation_probability_max[i] || 0, ra = x.wind_gusts_10m_max[i] || 0;
+      const al = []; if (pl >= 4 && pr >= 50) al.push('pluie : tonte déconseillée'); if (ra >= 50) al.push('rafales : pas de taille en hauteur'); if ((x.temperature_2m_min[i] ?? 5) <= -2) al.push('gel');
+      j[d] = { c: x.weather_code[i], tx: x.temperature_2m_max[i], tn: x.temperature_2m_min[i], pl, pr, ra, alerte: al.join(', ') };
+    });
+    try { localStorage.setItem('asMeteo', JSON.stringify({ t: Date.now(), lat: b.lat, j })); } catch (e) {}
+    return j;
+  } catch (e) { return cache ? cache.j : null; }
+}
+function meteoTxt(x, long) {
+  const [ic, lib] = WMO(x.c);
+  return `${ic} ${long ? lib + ' · ' : ''}${Math.round(x.tn)}° / ${Math.round(x.tx)}° · pluie ${fnum(x.pl, 1)} mm (${Math.round(x.pr)} %) · rafales ${Math.round(x.ra)} km/h${x.alerte ? ` · <b>${esc(x.alerte)}</b>` : ''}`;
+}
+
+/* ---------------- Tournée du jour ---------------- */
+const distKm = (a, b) => longueur([a, b]) / 1000;
+function tourneeSheet(jour) {
+  const base = [S.set.base.lat, S.set.base.lng];
+  const its = S.interventions.filter(i => i.date === jour && i.statut === 'prevu').map(i => ({ i, c: client(i.clientId) })).filter(x => x.c);
+  const sansPos = its.filter(x => !x.c.lat && !x.c.adresse);
+  let mode = 'court';
+  const ordre = () => {
+    const pts = its.filter(x => x.c.lat || x.c.adresse);
+    if (mode === 'heure') return pts.sort((a, b) => (a.i.heure || '').localeCompare(b.i.heure || ''));
+    const gps = pts.filter(x => x.c.lat), autres = pts.filter(x => !x.c.lat);
+    const out = []; let cur = base; const rest = gps.slice();
+    while (rest.length) { let bi = 0, bd = Infinity; rest.forEach((x, k) => { const d = distKm(cur, [x.c.lat, x.c.lng]); if (d < bd) { bd = d; bi = k; } }); const x = rest.splice(bi, 1)[0]; out.push(x); cur = [x.c.lat, x.c.lng]; }
+    return out.concat(autres);
+  };
+  const loc = c => c.lat ? c.lat.toFixed(6) + ',' + c.lng.toFixed(6) : c.adresse;
+  const draw = () => {
+    const o = ordre(); let km = 0, cur = base;
+    for (const x of o) if (x.c.lat) { km += distKm(cur, [x.c.lat, x.c.lng]); cur = [x.c.lat, x.c.lng]; }
+    if (o.length) km += distKm(cur, base);
+    const wp = o.slice(0, 9).map(x => loc(x.c));
+    const url = 'https://www.google.com/maps/dir/?api=1&travelmode=driving&origin=' + base.join(',') + '&destination=' + base.join(',') + (wp.length ? '&waypoints=' + wp.map(encodeURIComponent).join('%7C') : '');
+    const el = sheet(`<h2>Tournée du ${esc(fdate(jour))}</h2>
+      <div class="seg" id="tM"><button data-m="court" class="${mode === 'court' ? 'on' : ''}">Le plus court</button><button data-m="heure" class="${mode === 'heure' ? 'on' : ''}">Ordre des heures</button></div>
+      <div class="list">${o.map((x, k) => `<div class="it"><div class="tm">${k + 1}</div><div class="grow"><div class="t">${esc(x.c.nom)}</div><div class="s">${esc(x.i.heure || '')} · ${esc(x.i.presta)} · ${esc(x.c.adresse || 'position GPS')}</div></div></div>`).join('')}</div>
+      ${km ? `<p class="hint">≈ ${fnum(km * 1.3, 0)} km par la route (estimation), départ et retour au dépôt.</p>` : ''}
+      ${sansPos.length ? `<p class="hint">Sans adresse ni position : ${esc(sansPos.map(x => x.c.nom).join(', '))}.</p>` : ''}
+      ${o.length > 9 ? '<p class="hint">Google Maps accepte 9 étapes : les suivantes ne sont pas dans le lien.</p>' : ''}
+      <div class="grid2" style="margin-top:10px"><button id="tX">Fermer</button>${o.length ? `<a class="btn p" href="${esc(url)}" target="_blank" rel="noopener">Ouvrir dans Maps</a>` : '<button disabled>Ouvrir dans Maps</button>'}</div>`);
+    el.querySelectorAll('#tM button').forEach(b => b.onclick = () => { mode = b.dataset.m; draw(); });
+    el.querySelector('#tX').onclick = closeSheet;
+  };
+  if (!its.length) return toast('Aucune intervention prévue ce jour-là');
+  draw();
+}
+
 /* ---------------- Réglages, sauvegarde, fusion ---------------- */
 async function vReglages() {
   setTitle('Réglages', true);
@@ -874,6 +1143,12 @@ async function vReglages() {
   <h3>Machines (même ordre que l'onglet COÛTS HORAIRES)</h3>
   <div class="card">${S.set.machines.map((m, k) => `<label>${k + 1}${k === 0 ? ' · camion (heures notées dans le bloc Camion)' : ''}</label><input class="sMa" data-k="${k}" value="${esc(m)}">`).join('')}
     <p class="hint">Si tu modifies la liste dans le classeur, modifie-la ici aussi : la machine n° 3 de l'appli va dans la colonne de la machine n° 3 de TEMPS.</p></div>
+  <h3>Société (en-tête du bon d'intervention)</h3>
+  <div class="card"><label>Nom</label><input id="soN" value="${esc(S.set.societe.nom)}"><label>Adresse</label><input id="soA" value="${esc(S.set.societe.adresse)}">
+    <div class="grid2"><div><label>Téléphone</label><input id="soT" value="${esc(S.set.societe.tel)}"></div><div><label>E-mail</label><input id="soE" value="${esc(S.set.societe.email)}"></div></div>
+    <label>SIRET (après le Kbis)</label><input id="soS" value="${esc(S.set.societe.siret)}"></div>
+  <h3>Dépôt (départ des tournées et météo)</h3>
+  <div class="card"><p class="small" style="margin:0 0 8px">${esc(S.set.base.nom || '')} (${fnum(S.set.base.lat, 4)}, ${fnum(S.set.base.lng, 4)})</p><button class="w" id="soB">📍 Le dépôt, c'est ici</button></div>
   <h3>Mesure GPS</h3>
   <div class="card"><label>Précision minimale acceptée (m)</label><input id="sPr" inputmode="numeric" value="${esc(S.set.precisionMax)}">
   <label>Afficher les entretiens à planifier (jours avant l'échéance)</label><input id="sHz" inputmode="numeric" value="${esc(S.set.horizonRappels)}"></div>
@@ -885,9 +1160,11 @@ async function vReglages() {
     if (!it.length) return toast('Il faut au moins un intervenant');
     S.set.intervenants = it; S.set.moi = it.includes($('#sMoi').value) ? $('#sMoi').value : it[0];
     S.set.machines = [...main.querySelectorAll('.sMa')].map(i => i.value.trim());
+    S.set.societe = { nom: $('#soN').value.trim(), adresse: $('#soA').value.trim(), tel: $('#soT').value.trim(), email: $('#soE').value.trim(), siret: $('#soS').value.trim() };
     S.set.precisionMax = Math.max(3, num($('#sPr').value) || 15); S.set.horizonRappels = Math.max(0, Math.round(num($('#sHz').value)));
     await saveSet(); toast('Réglages enregistrés');
   };
+  $('#soB').onclick = async () => { toast('Recherche de la position…'); try { const p = await bestFix(6000); S.set.base = { lat: p.lat, lng: p.lng, nom: 'Dépôt' }; await saveSet(); try { localStorage.removeItem('asMeteo'); } catch (e) {} toast('Dépôt enregistré'); vReglages(); } catch (e) { toast(gpsErr(e)); } };
   $('#bk1').onclick = () => backup(true, false);
   $('#bk2').onclick = () => backup(false, false);
   $('#bkTheo').onclick = () => backup(false, true);
@@ -899,8 +1176,8 @@ async function backup(photos, partage) {
   const o = { app: 'asterrain', v: 1, date: new Date().toISOString(), de: S.set.moi, partiel: partage, supprimes: sup.l,
     clients: S.clients, interventions: S.interventions };
   if (!partage) {
-    Object.assign(o, { feuilles: S.feuilles, mesures: S.mesures, reglages: S.set, photos: S.photos });
-    if (photos) { o.blobs = []; for (const p of S.photos) { const r = await dbGet('blobs', p.id); if (r) o.blobs.push({ id: p.id, d: await blobToDataURL(r.b) }); } }
+    Object.assign(o, { feuilles: S.feuilles, mesures: S.mesures, reglages: S.set, photos: S.photos, depenses: S.depenses });
+    if (photos) { o.blobs = []; for (const id of S.photos.map(p => p.id).concat(S.depenses.filter(d => d.photo).map(d => 'dep-' + d.id))) { const r = await dbGet('blobs', id); if (r) o.blobs.push({ id, d: await blobToDataURL(r.b) }); } }
   }
   const nom = (partage ? 'AS-TERRAIN-envoi-' : 'AS-TERRAIN-sauvegarde-') + today() + (photos ? '-photos' : '') + '.json';
   await shareOrDownload(new Blob([JSON.stringify(o)], { type: 'application/json' }), nom, partage ? 'Planning A.S\' Paysage' : 'Sauvegarde A.S\' Terrain');
@@ -918,7 +1195,7 @@ async function importBackup(file) {
     if (!supSet.has(x.s + ':' + x.id)) { sup.l.push(x); supSet.add(x.s + ':' + x.id); }
   }
   await dbPut('meta', sup);
-  for (const s of ['clients', 'interventions', 'feuilles', 'mesures', 'photos']) for (const r of (o[s] || [])) {
+  for (const s of ['clients', 'interventions', 'feuilles', 'mesures', 'photos', 'depenses']) for (const r of (o[s] || [])) {
     if (supSet.has(s + ':' + r.id)) continue;
     const cur = S[s].find(x => x.id === r.id);
     if (!cur || (r.maj || 0) > (cur.maj || 0)) {

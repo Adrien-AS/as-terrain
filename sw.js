@@ -1,7 +1,7 @@
 // A.S' Terrain : fonctionnement hors ligne
-const V = 'asterrain-v2';
+const V = 'asterrain-v3';
 const SHELL = ['./', 'index.html', 'app.css', 'app.js', 'manifest.webmanifest', 'logo.png',
-  'icon-180.png', 'icon-192.png', 'icon-512.png', 'lib/leaflet.js', 'lib/leaflet.css'];
+  'icon-180.png', 'icon-192.png', 'icon-512.png', 'lib/leaflet.js', 'lib/leaflet.css', 'lib/jszip.min.js', 'lib/jspdf.umd.min.js'];
 const TILES = 'asterrain-tuiles';
 
 self.addEventListener('install', e => {
