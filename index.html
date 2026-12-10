@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>A.S' Terrain</title>
+<meta name="description" content="Appli de terrain A.S' Paysage : planning, feuilles de chantier, mesures GPS, photos avant/après.">
+<meta name="theme-color" content="#14532d">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="A.S' Terrain">
+<link rel="stylesheet" href="lib/leaflet.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header id="top">
+  <button id="back" class="ic" aria-label="Retour" hidden>‹</button>
+  <h1 id="ttl">A.S' Terrain</h1>
+  <button id="gear" class="ic" aria-label="Réglages">⚙</button>
+</header>
+<main id="main"><p class="pad">Chargement…</p></main>
+<nav id="tabs">
+  <a href="#jour" data-t="jour"><b>☀</b>Aujourd'hui</a>
+  <a href="#planning" data-t="planning"><b>▦</b>Planning</a>
+  <a href="#feuilles" data-t="feuilles"><b>✎</b>Feuilles</a>
+  <a href="#mesure" data-t="mesure"><b>↔</b>Mesure</a>
+  <a href="#clients" data-t="clients"><b>☰</b>Clients</a>
+</nav>
+<div id="sheet" hidden><div id="sheetIn"></div></div>
+<div id="toast" hidden></div>
+<input type="file" id="fileIn" hidden>
+<script src="lib/leaflet.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
